@@ -527,6 +527,7 @@ function drawImages(root) {
 // ———————————————————————————————— reader input
 function wireReader() {
   $('#r-back').onclick = goLibrary;
+  $('#r-float-back').onclick = goLibrary;
   $('#r-title').onclick = () => openPanel('toc');
   $$('[data-panel]').forEach(b => b.onclick = () => openPanel(b.dataset.panel));
   $('#r-bookmark').onclick = toggleBookmark;

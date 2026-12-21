@@ -116,10 +116,14 @@ body.immersive .r-bottom { opacity: 0; transform: translateY(100%); pointer-even
 #r-scrub { flex: 1; accent-color: var(--accent); }
 .mini-meta { position: absolute; bottom: calc(10px + var(--safe-b)); left: 0; right: 0; text-align: center; font-size: 12px; color: var(--faint); pointer-events: none; transition: opacity .25s; z-index: 5; letter-spacing: .04em; }
 body:not(.immersive) .mini-meta, body.mode-scroll .mini-meta { opacity: 0; }
+.float-back { position: absolute; z-index: 21; top: calc(6px + var(--safe-t)); left: 8px; display: inline-flex; align-items: center; gap: 2px; padding: 6px 12px 6px 6px; border-radius: 999px; font-size: 13px; color: var(--muted); background: color-mix(in srgb, var(--bg) 80%, transparent); border: 1px solid var(--line); opacity: .75; transition: opacity .25s, color .15s; }
+.float-back svg { width: 20px; height: 20px; }
+.float-back:hover { opacity: 1; color: var(--accent); }
+body:not(.immersive) .float-back { opacity: 0; pointer-events: none; }
 .ribbon { position: absolute; top: 0; right: 28px; z-index: 6; width: 18px; height: 46px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); }
 
 .stage { position: absolute; inset: 0; }
-.viewport { position: absolute; top: calc(34px + var(--safe-t)); bottom: calc(40px + var(--safe-b)); left: 50%; transform: translateX(-50%); width: min(calc(100vw - 40px), var(--pagew)); overflow: hidden; }
+.viewport { position: absolute; top: calc(48px + var(--safe-t)); bottom: calc(40px + var(--safe-b)); left: 50%; transform: translateX(-50%); width: min(calc(100vw - 40px), var(--pagew)); overflow: hidden; }
 .flow { height: 100%; font-family: var(--font-read); font-size: var(--size); line-height: var(--lead); color: var(--ink); column-gap: var(--gap); column-fill: auto; will-change: transform; overflow-wrap: break-word; text-rendering: optimizeLegibility; font-feature-settings: 'kern', 'liga', 'onum'; }
 .flow.anim { transition: transform .38s cubic-bezier(.2,.7,.2,1); }
 body.mode-pages .flow { columns: var(--cols) auto; }
