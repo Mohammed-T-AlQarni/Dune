@@ -107,7 +107,21 @@ function applySettings() {
 }
 
 // ———————————————————————————————— views
-function show(id) { $$('.view').forEach(v => v.hidden = v.id !== id); closePanels(); }
+function show(id) { $$('.view').forEach(v => v.hidden = v.id !== id); hidePanels(); }
+
+// —— Back button / back gesture support: every screen and panel is a history step.
+function navPush(state) { try { history.pushState(state, ''); } catch {} }
+function navReplace(state) { try { history.replaceState(state, ''); } catch {} }
+function goLibrary() {
+  savePos();
+  if (history.state && history.state.view === 'reader' && !history.state.panel) history.back();
+  else showLibrary();
+}
+addEventListener('popstate', () => {
+  if ($('#note-dlg').open) $('#note-dlg').close();
+  if (anyPanelOpen() || !$('#pop').hidden || !$('#lookup').hidden) { hidePanels(); return; }
+  if (!$('#view-reader').hidden) { savePos(); showLibrary(); }
+});
 
 function showImport() {
   show('view-import');
@@ -230,6 +244,7 @@ function partOf(b, s) {
 const R = { b: 0, s: 0, page: 0, pages: 1, stride: 0, gap: 40, blocks: [], ready: false };
 
 function openReader(b, s, anchor) {
+  if (!(history.state && history.state.view === 'reader')) navPush({ view: 'reader' });
   show('view-reader');
   document.body.classList.add('immersive');
   renderSection(b, s, anchor);
@@ -511,7 +526,7 @@ function drawImages(root) {
 
 // ———————————————————————————————— reader input
 function wireReader() {
-  $('#r-back').onclick = () => { savePos(); showLibrary(); };
+  $('#r-back').onclick = goLibrary;
   $('#r-title').onclick = () => openPanel('toc');
   $$('[data-panel]').forEach(b => b.onclick = () => openPanel(b.dataset.panel));
   $('#r-bookmark').onclick = toggleBookmark;
@@ -565,7 +580,7 @@ addEventListener('keydown', e => {
   if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
   const reader = !$('#view-reader').hidden;
   const k = e.key;
-  if (k === 'Escape') { if (!$('#pop').hidden || !$('#lookup').hidden) return closePop(); if (anyPanelOpen()) return closePanels(); if (reader) { savePos(); return showLibrary(); } return; }
+  if (k === 'Escape') { if (!$('#pop').hidden || !$('#lookup').hidden) return closePop(); if (anyPanelOpen()) return closePanels(); if (reader) return goLibrary(); return; }
   if (!reader) return;
   if (anyPanelOpen()) return;
   if (['ArrowRight', 'PageDown', ' '].includes(k) && !(k === ' ' && e.shiftKey)) { e.preventDefault(); next(); }
@@ -715,15 +730,25 @@ function toggleBookmark() {
 
 // ———————————————————————————————— panels
 const PANELS = ['toc', 'search', 'notes', 'type', 'sound', 'codex', 'stats', 'prefs'];
+// Close a panel because we're navigating somewhere else: drop its history step without going back.
+function leavePanel() { if (history.state && history.state.panel) { const { panel, ...rest } = history.state; navReplace(Object.keys(rest).length ? rest : null); } hidePanels(); }
 function anyPanelOpen() { return PANELS.some(p => !$('#panel-' + p).hidden) || $('#note-dlg').open; }
-function closePanels() { PANELS.forEach(p => $('#panel-' + p).hidden = true); $('#scrim').hidden = true; closePop(); }
+function hidePanels() { PANELS.forEach(p => $('#panel-' + p).hidden = true); $('#scrim').hidden = true; closePop(); }
+function closePanels() {
+  const had = anyPanelOpen();
+  if (had && history.state && history.state.panel) history.back(); // popstate hides them
+  else hidePanels();
+}
 function openPanel(name) {
-  if (name === 'notes-all') { closePanels(); $('#notes-scope').value = 'all'; return openPanel('notes'); }
+  if (name === 'notes-all') { $('#notes-scope').value = 'all'; name = 'notes'; }
   const el = $('#panel-' + name);
   const wasOpen = !el.hidden;
-  closePanels();
-  if (wasOpen) return;
+  if (wasOpen) return closePanels();
+  const switching = anyPanelOpen();
+  hidePanels();
   el.hidden = false;
+  const st = { ...(history.state || {}), panel: name };
+  switching && history.state && history.state.panel ? navReplace(st) : navPush(st);
   if (el.classList.contains('panel')) $('#scrim').hidden = false;
   ({ toc: renderTOC, search: () => { $('#search-q').focus(); }, notes: renderNotes, type: renderType, sound: renderSound, codex: renderCodex, stats: renderStats, prefs: renderPrefs }[name] || (() => {}))();
 }
@@ -750,7 +775,7 @@ function renderTOCList() {
     const mins = Math.max(1, Math.round(s.words / (statsSummary().wpm || 240)));
     return `<li class="${s.kind}${cur ? ' cur' : ''}${done ? ' done' : ''}"><button data-s="${i}"><span>${esc(secLabel(b, i))}</span>${s.kind === 'part' ? '' : `<small>${mins} min</small>`}</button></li>`;
   }).join('');
-  $$('#toc-list button').forEach(x => x.onclick = () => { closePanels(); if ($('#view-reader').hidden) openReader(b, +x.dataset.s, null); else renderSection(b, +x.dataset.s, null); });
+  $$('#toc-list button').forEach(x => x.onclick = () => { leavePanel(); if ($('#view-reader').hidden) openReader(b, +x.dataset.s, null); else renderSection(b, +x.dataset.s, null); });
   $('#toc-list .cur')?.scrollIntoView({ block: 'center' });
 }
 
@@ -775,7 +800,7 @@ function runSearch() {
     return `<li><button data-n="${n}"><div class="where">${esc(SHORT[r.b] || LIB.books[r.b].title)} · ${esc(secLabel(r.b, r.s))}</div><div class="ctx">${a ? '…' : ''}${esc(r.t.slice(a, r.k))}<mark>${esc(r.t.slice(r.k, r.k + q.length))}</mark>${esc(r.t.slice(r.k + q.length, z))}${z < r.t.length ? '…' : ''}</div></button></li>`;
   }).join('');
   $$('#search-results button').forEach(x => x.onclick = () => {
-    const r = res[+x.dataset.n]; closePanels();
+    const r = res[+x.dataset.n]; leavePanel();
     if ($('#view-reader').hidden) openReader(r.b, r.s, { i: r.i, o: r.k });
     else renderSection(r.b, r.s, { i: r.i, o: r.k }, { flash: r.i });
     setTimeout(() => flashBlock(r.i), 60);
@@ -806,7 +831,7 @@ function renderNotes() {
     <div class="acts"><button data-go>Go to</button>${x.kind === 'h' ? `<button data-edit>${x.note ? 'Edit note' : 'Add note'}</button>` : ''}<button data-del>Delete</button></div></li>`).join('');
   $$('#notes-list li[data-id]').forEach(li => {
     const x = items.find(y => y.id === li.dataset.id);
-    $$('[data-go]', li).forEach(g => g.onclick = () => { closePanels(); const a = { i: x.i, o: x.o }; if ($('#view-reader').hidden) openReader(x.b, x.s, a); else renderSection(x.b, x.s, a); setTimeout(() => flashBlock(x.i), 60); });
+    $$('[data-go]', li).forEach(g => g.onclick = () => { leavePanel(); const a = { i: x.i, o: x.o }; if ($('#view-reader').hidden) openReader(x.b, x.s, a); else renderSection(x.b, x.s, a); setTimeout(() => flashBlock(x.i), 60); });
     $('[data-edit]', li)?.addEventListener('click', () => editNote(x.id));
     $('[data-del]', li).onclick = () => {
       if (x.kind === 'h') saveHighlights(store.get('highlights', []).filter(y => y.id !== x.id));
@@ -1127,7 +1152,7 @@ function wirePrefs() {
     } catch (err) { toast('Could not restore: ' + err.message, 5000); }
     e.target.value = '';
   };
-  $('#re-import').onclick = () => { closePanels(); showImport(); };
+  $('#re-import').onclick = () => { leavePanel(); showImport(); };
   $('#wipe').onclick = async () => {
     if (!confirm('Erase the book, your notes, highlights, bookmarks, music and progress from this device?')) return;
     await db.clear('kv'); await db.clear('files'); localStorage.clear(); location.reload();

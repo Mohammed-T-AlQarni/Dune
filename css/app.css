@@ -253,6 +253,11 @@ body[data-theme="day"] .flow mark.c-spice { background: rgba(222,140,58,.38); }
 @keyframes fade { from { opacity: 0; } }
 .ov-head { border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .ov-head h2 { flex: none; }
+.ov-head { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+.back-btn { display: inline-flex; align-items: center; gap: 4px; padding: 8px 14px 8px 8px; border-radius: 999px; border: 1px solid var(--faint); color: var(--ink); font-size: 14px; }
+.back-btn svg { width: 20px; height: 20px; }
+.overlay .ov-head .icon.close { display: none; }
+.back-btn:hover { color: var(--accent); border-color: var(--accent); }
 .ov-head .tabs { flex: 1; padding: 0; }
 .spoiler { font-size: 13px; color: var(--muted); }
 .ov-body { flex: 1; overflow: auto; padding: 24px 5vw 60px; }
@@ -383,6 +388,8 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
   .cont-card .mini-cover { display: none; }
   .shelf { grid-template-columns: repeat(2, 1fr); gap: 22px 16px; }
   .r-meta { min-width: 0; font-size: 11px; }
-  .ov-head .tabs { order: 3; flex-basis: 100%; }
+  .ov-head .tabs { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  .ov-head .tabs button { white-space: nowrap; }
+  .ov-head { gap: 8px; padding: 10px 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .flow.anim { transition: none; } * { animation: none !important; } }
