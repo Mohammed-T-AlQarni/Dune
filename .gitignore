@@ -1,0 +1,9 @@
+# Never commit the books themselves. The app reads your PDF in the browser only.
+*.pdf
+*.epub
+*.mp3
+*.m4a
+*.wav
+*.flac
+.DS_Store
+node_modules/
