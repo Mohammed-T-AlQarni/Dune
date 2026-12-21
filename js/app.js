@@ -907,6 +907,51 @@ function wireSound() {
   $('#sleep').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; setSleepTimer(+b.dataset.v); renderSound(); toast(+b.dataset.v ? `Sound will fade out in ${b.dataset.v} minutes` : 'Sleep timer off'); };
 }
 
+// ———————————————————————————————— planets (drawn procedurally, original art)
+const PLANETS = {
+  caladan: { base: ['#9fd6e6', '#2a7fa6', '#0a2a40'], land: '#4f8d55', landAlpha: 0.9, freq: '0.011', seed: 7, cloud: '#ffffff', cloudAlpha: 0.55, glow: '#6fc6ff' },
+  giedi: { base: ['#6b5552', '#2b1d1c', '#090505'], land: '#ff6a33', landAlpha: 0.85, freq: '0.14', k: 11, off: -6.2, seed: 4, cloud: '#8a7766', cloudAlpha: 0.35, glow: '#ff4b2b' },
+  kaitain: { base: ['#ffe3a0', '#c39136', '#3b2406'], land: '#8a5ab0', landAlpha: 0.35, freq: '0.006 0.03', seed: 11, cloud: '#fff2d0', cloudAlpha: 0.3, glow: '#ffd27a', ring: true },
+  arrakis: { base: ['#ffd59a', '#d0843a', '#4a1f08'], land: '#9a4f1c', landAlpha: 0.55, freq: '0.004 0.05', seed: 2, cloud: '#fff0d8', cloudAlpha: 0.12, glow: '#ffae5c', cap: true },
+};
+function planetSVG(key) {
+  const p = PLANETS[key]; if (!p) return '';
+  const id = 'pl-' + key;
+  const mask = (alpha, k = 7, off = -3.6) => `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${k} 0 0 0 ${off}`;
+  const ring = (front) => `<g transform="rotate(-16 200 200)"${front ? ` clip-path="url(#${id}-front)"` : ''}><ellipse cx="200" cy="200" rx="250" ry="52" fill="none" stroke="url(#${id}-ring)" stroke-width="16" opacity=".75"/><ellipse cx="200" cy="200" rx="226" ry="46" fill="none" stroke="url(#${id}-ring)" stroke-width="5" opacity=".5"/></g>`;
+  return `<svg class="planet" viewBox="0 0 400 400" aria-hidden="true">
+    <defs>
+      <radialGradient id="${id}-base" cx="34%" cy="30%" r="78%"><stop offset="0" stop-color="${p.base[0]}"/><stop offset=".5" stop-color="${p.base[1]}"/><stop offset="1" stop-color="${p.base[2]}"/></radialGradient>
+      <radialGradient id="${id}-shade" cx="32%" cy="28%" r="82%"><stop offset=".45" stop-color="#000" stop-opacity="0"/><stop offset=".82" stop-color="#000" stop-opacity=".72"/><stop offset="1" stop-color="#000" stop-opacity=".95"/></radialGradient>
+      <radialGradient id="${id}-glow" cx="50%" cy="50%" r="50%"><stop offset=".72" stop-color="${p.glow}" stop-opacity=".55"/><stop offset=".8" stop-color="${p.glow}" stop-opacity=".18"/><stop offset="1" stop-color="${p.glow}" stop-opacity="0"/></radialGradient>
+      <linearGradient id="${id}-ring" x1="0" x2="1"><stop offset="0" stop-color="${p.glow}" stop-opacity=".1"/><stop offset=".5" stop-color="#fff3d6" stop-opacity=".9"/><stop offset="1" stop-color="${p.glow}" stop-opacity=".1"/></linearGradient>
+      <clipPath id="${id}-clip"><circle cx="200" cy="200" r="150"/></clipPath>
+      <clipPath id="${id}-front"><rect x="-200" y="200" width="800" height="400"/></clipPath>
+      <filter id="${id}-land" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${p.freq}" numOctaves="5" seed="${p.seed}"/><feColorMatrix values="${mask(1, p.k || 7, p.off || -3.6)}"/><feComponentTransfer result="m"><feFuncA type="linear" slope="${p.landAlpha}"/></feComponentTransfer><feFlood flood-color="${p.land}" result="f"/><feComposite in="f" in2="m" operator="in"/></filter>
+      <filter id="${id}-cloud" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.02 0.045" numOctaves="4" seed="${p.seed + 20}"/><feColorMatrix values="${mask(1, 5, -2.6)}"/><feComponentTransfer result="m"><feFuncA type="linear" slope="${p.cloudAlpha}"/></feComponentTransfer><feFlood flood-color="${p.cloud}" result="f"/><feComposite in="f" in2="m" operator="in"/></filter>
+      <filter id="${id}-blur"><feGaussianBlur stdDeviation="6"/></filter>
+    </defs>
+    <circle cx="200" cy="200" r="196" fill="url(#${id}-glow)"/>
+    ${p.ring ? ring(false) : ''}
+    <g clip-path="url(#${id}-clip)">
+      <circle cx="200" cy="200" r="150" fill="url(#${id}-base)"/>
+      <rect x="50" y="50" width="300" height="300" filter="url(#${id}-land)" fill="#000"/>
+      <rect x="50" y="50" width="300" height="300" filter="url(#${id}-cloud)" fill="#000"/>
+      ${p.cap ? `<ellipse cx="190" cy="62" rx="70" ry="22" fill="#fff6e6" opacity=".55" filter="url(#${id}-blur)"/>` : ''}
+      <circle cx="200" cy="200" r="150" fill="url(#${id}-shade)"/>
+    </g>
+    <circle cx="200" cy="200" r="150" fill="none" stroke="${p.glow}" stroke-opacity=".35" stroke-width="1.5"/>
+    ${p.ring ? ring(true) : ''}
+  </svg>`;
+}
+const STARS = (() => {
+  let seed = 42; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let c = '';
+  for (let i = 0; i < 170; i++) c += `<circle cx='${(rnd() * 600).toFixed(1)}' cy='${(rnd() * 600).toFixed(1)}' r='${(0.3 + rnd() * rnd() * 1.4).toFixed(2)}' fill='%23fff' fill-opacity='${(0.25 + rnd() * 0.7).toFixed(2)}'/>`;
+  return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E${c}%3C/svg%3E")`;
+})();
+document.documentElement.style.setProperty('--stars', STARS);
+
 // ———————————————————————————————— codex
 function spoilerStage() {
   const manual = store.get('spoiler', 'auto');
@@ -944,16 +989,23 @@ function renderCodexBody() {
     $$('#pp-house button').forEach(b => b.onclick = () => { house = b.dataset.h; $$('#pp-house button').forEach(y => y.classList.toggle('on', y === b)); draw(); });
     draw();
   } else if (codexTab === 'trees') {
+    const nodeColor = (name, fallback) => { const c = CHARACTERS.find(x => x.name === name || x.name.endsWith(name) || name.startsWith(x.name)); return c ? HOUSES[c.house].color : fallback; };
+    const initials = name => name.replace(/^(Duke|Lady|Princess|Baron|Dr\.|Count)\s+/, '').split(/[\s-]+/).filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join('');
+    let fallback = '';
+    const person = (name, note, vague) => vague
+      ? `<div class="node vague"><span class="tx"><b>${esc(name)}</b></span></div>`
+      : `<div class="node" style="--nc:${nodeColor(name, fallback)}"><span class="av">${esc(initials(name))}</span><span class="tx"><b>${esc(name)}</b>${note ? `<i>${esc(note)}</i>` : ''}</span></div>`;
     const nodeHTML = (n) => {
       if (n.at > st) return '';
-      const note = n.note && (!n.noteAt || n.noteAt <= st) ? `<i>${esc(n.note)}</i>` : '';
-      const me = `<div class="node${/…/.test(n.name) ? ' vague' : ''}"><b>${esc(n.name)}</b>${note}</div>`;
+      const note = n.note && (!n.noteAt || n.noteAt <= st) ? n.note : '';
+      const me = person(n.name, note, /…/.test(n.name));
       const unions = (n.unions || []).filter(u => u.at <= st && u.with.at <= st);
       const kids = [...(n.children || [])].filter(c => c.at <= st);
+      const partner = u => person(u.with.name, u.with.note);
       let html = '';
       if (unions.length === 1 && !kids.length) {
         const u = unions[0];
-        html = `<div class="couple">${me}<span class="union">${esc(u.label || '')}</span><div class="node"><b>${esc(u.with.name)}</b>${u.with.note ? `<i>${esc(u.with.note)}</i>` : ''}</div></div>`;
+        html = `<div class="couple">${me}<span class="union">${esc(u.label || '')}</span>${partner(u)}</div>`;
         const ch = (u.children || []).filter(c => c.at <= st);
         if (ch.length) html += `<ul>${ch.map(c => `<li>${nodeHTML(c)}</li>`).join('')}</ul>`;
         return html;
@@ -962,15 +1014,19 @@ function renderCodexBody() {
       if (unions.length) {
         html = `<div class="couple">${me}</div><ul>` + unions.map(u => {
           const ch = (u.children || []).filter(c => c.at <= st);
-          return `<li><div class="couple"><span class="union">${esc(u.label || '')}</span><div class="node"><b>${esc(u.with.name)}</b>${u.with.note ? `<i>${esc(u.with.note)}</i>` : ''}</div></div>${ch.length ? `<ul>${ch.map(c => `<li>${nodeHTML(c)}</li>`).join('')}</ul>` : ''}</li>`;
+          return `<li><div class="couple"><span class="union">${esc(u.label || '')}</span>${partner(u)}</div>${ch.length ? `<ul>${ch.map(c => `<li>${nodeHTML(c)}</li>`).join('')}</ul>` : ''}</li>`;
         }).join('') + kids.map(c => `<li>${nodeHTML(c)}</li>`).join('') + '</ul>';
       } else if (kids.length) html += `<ul>${kids.map(c => `<li>${nodeHTML(c)}</li>`).join('')}</ul>`;
       return html;
     };
-    body.innerHTML = `<div class="trees">${TREES.map(t => {
+    body.innerHTML = `<div class="trees">${TREES.map((t, k) => {
       const roots = t.roots || [t.root];
-      return `<section class="tree-card" style="--hc:${HOUSES[t.house].color}"><h3>${esc(t.title)}</h3><ul class="ft">${roots.filter(r => r.at <= st).map(r => `<li>${nodeHTML(r)}</li>`).join('')}</ul></section>`;
+      fallback = HOUSES[t.house].color;
+      return `<section class="tree-card${k === 0 ? ' wide' : ''}" style="--hc:${fallback}">${planetSVG(t.planet)}
+        <header><h3>${esc(t.title)}</h3><div class="world">${esc(t.world || '')}</div></header>
+        <div class="tree-scroll"><ul class="ft">${roots.filter(r => r.at <= st).map(r => `<li>${nodeHTML(r)}</li>`).join('')}</ul></div></section>`;
     }).join('')}<p class="hidden-note">Branches appear as you read further. Change the spoiler shield above to see more.</p></div>`;
+    $$('.tree-scroll', body).forEach(t => { t.scrollLeft = (t.scrollWidth - t.clientWidth) / 2; });
   } else if (codexTab === 'lexicon') {
     const seen = new Set(), entries = [];
     for (const e of GLOSS.values()) if (!seen.has(e.term)) { seen.add(e.term); entries.push(e); }

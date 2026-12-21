@@ -226,7 +226,7 @@ export const CHARACTERS = [
 
 // Family trees. A node: { name, at, note, unions: [{ with: {name, at, note}, at, label, children: [...] }], children: [...] }
 export const TREES = [
-  { title: 'House Atreides', house: 'atreides', root: {
+  { title: 'House Atreides', house: 'atreides', planet: 'caladan', world: 'Caladan · ocean homeworld', root: {
     name: 'Paulus Atreides', at: 1, note: 'the Old Duke',
     unions: [{ with: { name: 'Lady Helena', at: 1 }, at: 1, children: [
       { name: 'Duke Leto Atreides', at: 1, unions: [{ with: { name: 'Lady Jessica', at: 1, note: 'Bene Gesserit; bound concubine' }, at: 1, label: 'concubine', children: [
@@ -256,7 +256,7 @@ export const TREES = [
       ] }] },
     ] }],
   } },
-  { title: 'House Harkonnen', house: 'harkonnen', roots: [
+  { title: 'House Harkonnen', house: 'harkonnen', planet: 'giedi', world: 'Giedi Prime · industrial homeworld', roots: [
     { name: 'Baron Vladimir Harkonnen', at: 1, note: 'Siridar-Baron', unions: [
       { with: { name: 'a Bene Gesserit', at: 2, note: 'in the Sisterhood’s breeding plan' }, at: 2, children: [
         { name: 'Lady Jessica', at: 2, note: 'mother of Paul and Alia → see House Atreides' },
@@ -267,7 +267,7 @@ export const TREES = [
       { name: 'Feyd-Rautha', at: 1, note: 'the Baron’s heir' },
     ] },
   ] },
-  { title: 'House Corrino', house: 'corrino', root: {
+  { title: 'House Corrino', house: 'corrino', planet: 'kaitain', world: 'Kaitain · seat of the Padishah Emperors', root: {
     name: 'Shaddam IV', at: 1, note: 'Padishah Emperor', children: [
       { name: 'Princess Irulan', at: 1, note: 'eldest daughter and historian' },
       { name: 'Wensicia', at: 3, children: [
@@ -276,7 +276,7 @@ export const TREES = [
       { name: '…and more daughters', at: 1 },
     ],
   } },
-  { title: 'The Kynes line', house: 'fremen', root: {
+  { title: 'The Kynes line', house: 'fremen', planet: 'arrakis', world: 'Arrakis · Dune', root: {
     name: 'Pardot Kynes', at: 1, note: 'first Imperial Planetologist of Arrakis', children: [
       { name: 'Liet-Kynes', at: 1, note: 'Planetologist; Judge of the Change', children: [
         { name: 'Chani', at: 2, note: 'beloved of Paul → see House Atreides' },
