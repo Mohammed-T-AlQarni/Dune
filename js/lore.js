@@ -7,12 +7,12 @@
 export const STAGES = [
   null,
   'Reading Dune',
-  'Finished Dune',
-  'Finished Dune Messiah',
-  'Finished Children of Dune',
-  'Finished God Emperor of Dune',
-  'Finished Heretics of Dune',
-  'Finished the whole saga',
+  'After Dune',
+  'After Messiah',
+  'After Children',
+  'After God Emperor',
+  'After Heretics',
+  'Whole saga',
 ];
 
 export const HOUSES = {

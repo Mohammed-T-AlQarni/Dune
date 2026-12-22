@@ -16,6 +16,7 @@ You open your PDF once, and the app turns it into clean, reflowing pages: real c
 
 **Never lose your place**
 - Your position is saved to the exact paragraph every time you turn a page, per book
+- Peek at the map, an appendix, a search result or another chapter, and a **Back to…** button returns you to your page. Peeking never moves your place or lifts the spoiler shield
 - A "Continue reading" card, progress on every cover and minutes left in the chapter (based on your own reading speed)
 
 **Notes**
@@ -31,7 +32,7 @@ You open your PDF once, and the app turns it into clean, reflowing pages: real c
 - Characters: short original notes, grouped by house, revealed as you progress
 - Family trees: Atreides, Harkonnen, Corrino and the Kynes line, with branches that grow as you read
 - Lexicon: every term, searchable
-- The map of Arrakis from your own PDF
+- The map of Arrakis from your own PDF, redrawn larger with readable place names; drag, pinch or double-tap to zoom
 - A timeline of the six books and the gaps between them
 
 **Sound**
@@ -91,12 +92,13 @@ python3 -m http.server 8000
 ## How it works
 
 - `js/extract.js` reads the PDF with [pdf.js](https://mozilla.github.io/pdf.js/). It groups the text into lines and paragraphs, detects epigraphs (by their smaller type), drop caps and scene breaks, fixes ligatures, rebuilds the book's glossary into entries, and uses the PDF's bookmarks for the books and chapters.
-- The result is stored in IndexedDB on your device, together with the PDF itself (used for the map page).
+- The result is stored in IndexedDB on your device, together with the PDF itself. The map and the book covers on the shelf are read from that PDF on your device; no artwork is in this repository.
+- `js/map.js` enlarges the map picture and prints clean labels over the blurred ones.
 - `js/app.js` is the reader, `js/audio.js` the Web Audio soundscape and music player, and `js/lore.js` the Codex notes and spoiler stages.
 - There are no frameworks and no build step, just static files.
 
 ## Credits
 
 - pdf.js, © Mozilla, Apache-2.0 (`vendor/pdfjs`)
-- Fonts from Google Fonts (Cinzel, Literata, EB Garamond, Atkinson Hyperlegible, Inter), SIL Open Font License
-- The Codex notes, cover art and soundscape were written for this app. This is an unofficial fan tool, not affiliated with the Herbert estate or any publisher. *Dune* is by Frank Herbert. Please buy the books.
+- Fonts, bundled in `fonts/` so they work offline (Cinzel, Literata, EB Garamond, Atkinson Hyperlegible, Inter), SIL Open Font License
+- The Codex notes, fallback cover art and soundscape were written for this app. This is an unofficial fan tool, not affiliated with the Herbert estate or any publisher. *Dune* is by Frank Herbert. Please buy the books.

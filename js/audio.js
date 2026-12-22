@@ -1,5 +1,5 @@
 // Generative desert soundscape (Web Audio, no files needed) + your own music playlist.
-import { db, store } from './db.js';
+import { db, store } from './db.js?v=2';
 
 export const LAYERS = [
   { id: 'wind', name: 'Desert wind', hint: 'Shifting wind over open sand' },

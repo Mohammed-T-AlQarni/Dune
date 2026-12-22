@@ -1,7 +1,8 @@
-import { db, store } from './db.js';
-import { extractPdf } from './extract.js';
-import { CHARACTERS, TREES, EXTRA_TERMS, TIMELINE, HOUSES, STAGES, COMMON } from './lore.js';
-import { soundscape, music, LAYERS, defaultLevels, setSleepTimer } from './audio.js';
+import { db, store } from './db.js?v=2';
+import { extractPdf } from './extract.js?v=2';
+import { CHARACTERS, TREES, EXTRA_TERMS, TIMELINE, HOUSES, STAGES, COMMON } from './lore.js?v=2';
+import { buildMap, zoomable } from './map.js?v=2';
+import { soundscape, music, LAYERS, defaultLevels, setSleepTimer } from './audio.js?v=2';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -17,8 +18,9 @@ const pdfjs = () => pdfjsP ||= import('../vendor/pdfjs/pdf.min.mjs').then(m => {
 });
 
 // ———————————————————————————————— state
+const NARROW = Math.min(screen.width, screen.height) < 600;
 const DEFAULTS = { theme: 'arrakeen', font: 'literata', size: 20, lead: 1.6, width: 36, mode: 'pages', spread: true,
-  justify: true, hyph: true, lex: true, dim: 0, warm: 0, rest: false, wake: false, rate: 1 };
+  justify: !NARROW, hyph: true, lex: true, dim: 0, warm: 0, rest: false, wake: false, rate: 1 };
 const S = () => ({ ...DEFAULTS, ...store.get('settings', {}) });
 const setS = patch => store.set('settings', { ...S(), ...patch });
 
@@ -39,14 +41,40 @@ const SHORT = ['Dune', 'Messiah', 'Children', 'God Emperor', 'Heretics', 'Chapte
 // ———————————————————————————————— boot
 async function boot() {
   await store.load(['settings', 'pos', 'posByBook', 'bookmarks', 'highlights', 'stats', 'furthest', 'spoiler',
-    'sound.levels', 'sound.master', 'music.tracks', 'music.volume', 'music.mode', 'sound.sleepAt']);
+    'sound.levels', 'sound.master', 'music.tracks', 'music.volume', 'music.mode', 'sound.sleepAt', 'mig']);
   applySettings();
   try { navigator.storage?.persist?.(); } catch {}
   LIB = await db.get('files', 'library');
   document.fonts?.ready.then(() => relayoutKeep());
   document.fonts?.addEventListener?.('loadingdone', () => relayoutKeep());
-  if (LIB) { prepare(); showLibrary(); } else showImport();
+  if (LIB) { await migrate(); prepare(); showLibrary(); } else { store.set('mig', 2); showImport(); }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// One-time tidy-up for libraries made with the first version of the app.
+async function migrate() {
+  if (store.get('mig', 0) >= 2) return;
+  // Stray spaces around em dashes ("Dune —Desert Planet") came from line breaks in the PDF.
+  const hl = store.get('highlights', []);
+  LIB.books.forEach((bk, b) => bk.sections.forEach((sec, s) => sec.blocks.forEach((x, i) => {
+    if (!x.text || !/\S —\S|\S— \S/.test(x.text)) return;
+    const cut = []; let m; const re = /(?<=[\p{L}\p{N},.!?…’”]) (?=—[\p{L}“‘])|(?<=[\p{L}]—) (?=[\p{L}“‘])/gu;
+    while ((m = re.exec(x.text))) { cut.push(m.index); re.lastIndex = m.index + 1; }
+    if (!cut.length) return;
+    x.text = x.text.replace(re, '');
+    for (const h of hl) if (h.b === b && h.s === s) for (const g of h.segs) if (g.i === i) { const sh = p => p - cut.filter(c => c < p).length; g.a = sh(g.a); g.z = sh(g.z); }
+  })));
+  await db.set('files', 'library', LIB);
+  store.set('highlights', hl);
+  // Opening the map or an appendix used to count as "read this far" and switch off the spoiler shield.
+  const pb = store.get('posByBook', {});
+  let far = { b: 0, frac: 0 };
+  prepare();
+  for (const [b, p] of Object.entries(pb)) { const sec = LIB.books[b]?.sections[p.s]; if (!sec || sec.kind === 'extra') continue; const f = bookFrac(p); if (+b > far.b || (+b === far.b && f > far.frac)) far = { b: +b, frac: f }; }
+  store.set('furthest', far);
+  // Justified text leaves wide gaps on a narrow phone column.
+  if (NARROW && store.get('settings')) setS({ justify: false });
+  store.set('mig', 2);
 }
 
 function prepare() {
@@ -57,7 +85,9 @@ function prepare() {
       for (const x of s.blocks) { s.cum.push(w); if (x.text) w += x.text.split(' ').length; }
       s.words = w; secStart.push(total); secWords.push(w); total += w;
     }
-    return { words: total, secWords, secStart };
+    let last = b.sections.length - 1;
+    while (last > 0 && b.sections[last].kind === 'extra') last--;
+    return { words: total, secWords, secStart, last, story: secStart[last] + secWords[last] };
   });
   buildGlossary();
 }
@@ -144,7 +174,7 @@ async function importPdf(file) {
     label.textContent = 'Saving to this device…';
     await db.set('files', 'pdf', pdfBlob);
     await db.set('files', 'library', lib);
-    LIB = lib; pdfDoc = null; prepare();
+    LIB = lib; pdfDoc = null; await db.del('files', 'covers'); COVERS = []; mapP = null; store.set('mig', 2); prepare();
     toast(`Ready: ${lib.books.length} books, ${lib.books.reduce((a, b) => a + b.sections.length, 0)} chapters and sections.`);
     showLibrary();
   } catch (e) {
@@ -167,7 +197,32 @@ function coverArt(i) {
   const id = 'cv' + i + '-' + (coverArt.n = (coverArt.n || 0) + 1);
   return `<svg class="art" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice">${svg.replace(/id="g"/g, `id="${id}"`).replace(/url\(#g\)/g, `url(#${id})`)}</svg>`;
 }
+// The real covers, read from the reader's own PDF and kept only on this device.
+let COVERS = [];
+async function loadCovers() {
+  if (COVERS.length) return;
+  let blobs = await db.get('files', 'covers');
+  if (!blobs) {
+    const doc = await getPdf(); if (!doc) return;
+    const outline = (await doc.getOutline()) || []; blobs = [];
+    for (const bk of LIB.books) {
+      let blob = null;
+      try {
+        const top = outline.find(o => o.title.replace(/\s+/g, ' ').trim() === bk.title && o.items?.length);
+        const dest = typeof top.dest === 'string' ? await doc.getDestination(top.dest) : top.dest;
+        const c = await pageImage((await doc.getPageIndex(dest[0])) + 1);
+        const r = c.width / c.height;
+        if (c.width >= 200 && r > 0.48 && r < 0.8) blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
+      } catch {}
+      blobs.push(blob);
+    }
+    await db.set('files', 'covers', blobs);
+  }
+  COVERS = blobs.map(b => b && URL.createObjectURL(b));
+  if (COVERS.some(Boolean) && !$('#view-library').hidden) showLibrary(true);
+}
 function coverHTML(i, title) {
+  if (COVERS[i]) return `<div class="cover real"><img src="${COVERS[i]}" alt="${esc(title)}"></div>`;
   const t = title.replace(/^Dune Saga.*$/, 'Dune');
   const longest = Math.max(...t.split(/\s+/).map(w => w.length));
   const fs = longest > 11 ? 14 : longest > 8 ? 16 : 19;
@@ -178,13 +233,11 @@ function coverHTML(i, title) {
 function bookProgress(b) {
   const p = store.get('posByBook', {})[b];
   if (!p) return 0;
-  const m = BOOKMETA[b], sec = LIB.books[b].sections[p.s];
-  return clamp((m.secStart[p.s] + (sec?.cum[p.i] || 0)) / Math.max(1, m.words), 0, 1);
+  return p.done ? 1 : bookFrac(p);
 }
 
-function showLibrary() {
-  show('view-library');
-  stopSpeaking();
+function showLibrary(refresh) {
+  if (!refresh) { show('view-library'); stopSpeaking(); setTimeout(() => loadCovers().catch(() => {}), 60); }
   const pos = store.get('pos');
   const cont = $('#continue');
   if (pos && LIB.books[pos.b]) {
@@ -199,13 +252,13 @@ function showLibrary() {
     $('.go', cont).onclick = () => openReader(pos.b, pos.s, pos);
     $('.mini-cover', cont).onclick = () => openReader(pos.b, pos.s, pos);
   } else {
-    cont.innerHTML = `<div class="cont-card"><div></div><div><div class="k">Begin</div><h2>${esc(LIB.books[0].title)}</h2><div class="muted">Your journey to Arrakis starts here.</div></div><button class="chip primary go">Start reading</button></div>`;
-    $('.go', cont).onclick = () => openBook(0);
+    cont.innerHTML = `<div class="cont-card"><div class="mini-cover">${coverHTML(0, LIB.books[0].title)}</div><div><div class="k">Begin</div><h2>${esc(LIB.books[0].title)}</h2><div class="muted">Your journey to Arrakis starts here.</div></div><button class="chip primary go">Start reading</button></div>`;
+    $('.go', cont).onclick = $('.mini-cover', cont).onclick = () => openBook(0);
   }
   $('#shelf').innerHTML = LIB.books.map((b, i) => {
     const p = bookProgress(i);
     return `<button class="book" data-b="${i}">${coverHTML(i, b.title)}<div class="pbar"><i style="width:${(p * 100).toFixed(1)}%"></i></div>
-      <div class="meta"><span>${p >= 0.995 ? 'Finished' : p > 0 ? Math.round(p * 100) + '%' : 'Unread'}</span><span>${Math.round(BOOKMETA[i].words / 1000)}k words</span></div></button>`;
+      <div class="meta"><span>${p >= 0.995 ? 'Finished' : p > 0 ? Math.round(p * 100) + '%' : 'Unread'}</span><span>${Math.round(BOOKMETA[i].story / (statsSummary().wpm || 240) / 60)} hours</span></div></button>`;
   }).join('');
   $$('#shelf .book').forEach(el => el.onclick = () => openBook(+el.dataset.b));
   // Epigraph of the day — only from what you've already read.
@@ -213,7 +266,7 @@ function showLibrary() {
   const cur = store.get('pos');
   LIB.books.forEach((b, bi) => b.sections.forEach((s, si) => {
     if (cur && (bi > cur.b || (bi === cur.b && si > cur.s))) return;
-    if (!cur && (bi > 0 || si > 8)) return;
+    if (!cur && (bi > 0 || si > 2)) return;
     s.blocks.forEach((x, i) => { if (x.t === 'epi' && x.text.length < 420 && s.blocks[i + 1]?.t === 'attr') pool.push([x.text, s.blocks[i + 1].text]); });
   }));
   if (pool.length) {
@@ -243,12 +296,35 @@ function partOf(b, s) {
 // ———————————————————————————————— reader
 const R = { b: 0, s: 0, page: 0, pages: 1, stride: 0, gap: 40, blocks: [], ready: false };
 
-function openReader(b, s, anchor) {
+function openReader(b, s, anchor, jumped) {
+  if (jumped) R.back = store.get('pos') || null; else { R.back = null; }
+  R.jumped = !!jumped; R.turns = 0;
   if (!(history.state && history.state.view === 'reader')) navPush({ view: 'reader' });
   show('view-reader');
   document.body.classList.add('immersive');
   renderSection(b, s, anchor);
   requestWake();
+}
+
+/** Go somewhere else in the books on purpose, and offer the way back. */
+function jumpTo(b, s, anchor, opts) {
+  savePos();
+  // Stepping to the neighbouring chapter is just reading on, not a detour.
+  if (!R.jumped && b === R.b && Math.abs(s - R.s) <= 1 && LIB.books[b].sections[s].kind !== 'extra') return renderSection(b, s, anchor, opts);
+  if (!R.back) R.back = store.get('pos') || null;
+  R.jumped = true; R.turns = 0;
+  renderSection(b, s, anchor, opts);
+}
+function countTurn(n = 1) {
+  if (!R.jumped || LIB.books[R.b].sections[R.s].kind === 'extra') return;
+  R.turns += n;
+  if (R.turns >= 5) { R.jumped = false; R.back = null; updateReturn(); }
+}
+function updateReturn() {
+  const el = $('#r-return'), p = R.back;
+  const away = p && R.jumped && !(p.b === R.b && p.s === R.s && (S().mode === 'scroll' || pageOfAnchor(p.i, p.o) === R.page));
+  el.hidden = !away;
+  if (away) $('span', el).textContent = `Back to ${p.b !== R.b ? (SHORT[p.b] || LIB.books[p.b].title) + ', ' : ''}${secLabel(p.b, p.s)}`;
 }
 
 function blockRanges(b, s, i, text, lexSeen) {
@@ -295,7 +371,7 @@ function sectionHTML(b, s) {
   const bk = LIB.books[b], sec = bk.sections[s];
   if (sec.kind === 'part') {
     const [k, t] = sec.title.split(/:\s*/);
-    return `<section class="part" data-i="0"><div class="kicker">${esc(k)}</div><h2>${esc(t || '')}</h2><div class="kicker">${esc(bk.title)}</div></section>`;
+    return `<section class="part" data-i="0"><div class="kicker">${esc(k)}</div><h2>${esc(t || '')}</h2><span class="orn"></span><button class="chip" data-next>Begin</button></section>`;
   }
   const part = partOf(b, s);
   let html = `<header class="sec-head"><div class="kicker">${esc(bk.title)}${part && sec.kind === 'chapter' ? ' · ' + esc(part.split(':')[0]) : ''}</div><h2>${esc(secLabel(b, s))}</h2><span class="orn"></span></header>`;
@@ -335,6 +411,7 @@ function renderSection(b, s, anchor, opts = {}) {
   flow.classList.remove('anim');
   flow.innerHTML = sectionHTML(b, s);
   flow.style.transform = '';
+  if (S().mode === 'scroll') $('#viewport').scrollTop = 0;
   $('[data-next]', flow)?.addEventListener('click', () => goNextSection());
   drawImages(flow);
   const bk = LIB.books[b];
@@ -344,7 +421,7 @@ function renderSection(b, s, anchor, opts = {}) {
   if (anchor === 'end') goTo(R.pages - 1);
   else if (anchor && anchor.i != null) gotoAnchor(anchor);
   else goTo(0);
-  R.ready = true;
+  R.y = $('#viewport').scrollTop; R.ready = true;
   if (opts.flash != null) flashBlock(opts.flash);
   savePos();
   if ($('#panel-toc').hidden === false) renderTOC();
@@ -352,11 +429,13 @@ function renderSection(b, s, anchor, opts = {}) {
 
 function layout() {
   const s = S(), vp = $('#viewport'), flow = $('#flow');
+  $('#view-reader').classList.toggle('solo', LIB.books[R.b].sections[R.s].blocks.every(x => x.t === 'img'));
   if (s.mode === 'scroll') { R.pages = 1; flow.style.columns = ''; updateMeta(); return; }
   const single = Math.round(Math.min(s.width * 0.85 * s.size, 980)); // the "Width" setting is the line length in ems
-  const spread = s.spread && innerWidth >= single * 2 + 140 && innerHeight > 500;
+  const sec = LIB.books[R.b].sections[R.s], solo = sec.kind === 'part' || sec.blocks.every(x => x.t === 'img');
+  const spread = !solo && s.spread && innerWidth >= single * 2 + 140 && innerHeight > 500;
   R.gap = spread ? 70 : 48;
-  const pagew = spread ? single * 2 + R.gap : single;
+  const pagew = spread ? single * 2 + R.gap : solo && sec.kind !== 'part' ? 1100 : single;
   document.documentElement.style.setProperty('--pagew', pagew + 'px');
   document.documentElement.style.setProperty('--cols', spread ? 2 : 1);
   document.documentElement.style.setProperty('--gap', R.gap + 'px');
@@ -378,6 +457,7 @@ function goTo(p, animate = false) {
 function next() {
   closePop();
   if (S().mode === 'scroll') { const vp = $('#viewport'); if (vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 4) return goNextSection(); vp.scrollBy({ top: vp.clientHeight * 0.88, behavior: 'smooth' }); return; }
+  countTurn();
   if (R.page < R.pages - 1) { goTo(R.page + 1, true); savePosSoon(); }
   else goNextSection();
 }
@@ -454,22 +534,32 @@ function savePos() {
   if (!R.ready || $('#view-reader').hidden) return;
   const a = currentAnchor();
   const pos = { b: R.b, s: R.s, i: a.i, o: a.o, t: Date.now() };
-  const prevPos = store.get('pos');
-  countWords(prevPos, pos);
-  store.set('pos', pos);
-  store.set('posByBook', { ...store.get('posByBook', {}), [R.b]: pos });
-  const frac = bookFrac(pos);
-  const f = store.get('furthest', { b: 0, frac: 0 });
-  if (R.b > f.b || (R.b === f.b && frac > f.frac)) store.set('furthest', { b: R.b, frac });
-  updateMeta(); updateRibbon();
+  R.pos = pos;
+  const extra = LIB.books[R.b].sections[R.s].kind === 'extra';
+  const vp = $('#viewport');
+  const atEnd = S().mode === 'pages' ? R.page >= R.pages - 1 : vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 40;
+  if ((R.s === BOOKMETA[R.b].last && atEnd) || (extra && !R.jumped && R.s > BOOKMETA[R.b].last)) pos.done = true;
+  // Peeking at the map or an appendix must not replace the page you were reading.
+  if (!(extra && R.jumped)) {
+    if (!R.jumped) countWords(store.get('pos'), pos);
+    store.set('pos', pos);
+    store.set('posByBook', { ...store.get('posByBook', {}), [R.b]: pos });
+  }
+  // The spoiler shield follows what you have read, not where you have looked.
+  if (!extra && !R.jumped) {
+    const frac = pos.done ? 1 : bookFrac(pos), f = store.get('furthest', { b: 0, frac: 0 });
+    if (R.b > f.b || (R.b === f.b && frac > f.frac)) store.set('furthest', { b: R.b, frac });
+  }
+  updateMeta(); updateRibbon(); updateReturn();
 }
-function bookFrac(p) { const m = BOOKMETA[p.b], sec = LIB.books[p.b].sections[p.s]; return (m.secStart[p.s] + (sec.cum[p.i] || 0)) / Math.max(1, m.words); }
+const wordAt = p => BOOKMETA[p.b].secStart[p.s] + (LIB.books[p.b].sections[p.s]?.cum[p.i] || 0);
+const bookFrac = p => clamp(wordAt(p) / Math.max(1, BOOKMETA[p.b].story), 0, 1);
 
 function updateMeta() {
   if (!LIB) return;
   const sec = LIB.books[R.b].sections[R.s];
-  const pos = store.get('pos');
-  const frac = pos && pos.b === R.b ? bookFrac(pos) : 0;
+  const here = R.pos && R.pos.b === R.b && R.pos.s === R.s ? R.pos : { b: R.b, s: R.s, i: 0 };
+  const frac = bookFrac(here);
   const wpm = statsSummary().wpm || 240;
   let left = '';
   if (S().mode === 'pages') {
@@ -483,8 +573,13 @@ function updateMeta() {
     $('#mini-meta').textContent = `${Math.round(frac * 100)}%`;
     $('#r-right').textContent = `${Math.round(frac * 100)}% of book`;
   }
-  $('#r-left').textContent = S().mode === 'pages' ? `Page ${left}` : secLabel(R.b, R.s);
-  $('#r-scrub').value = Math.round(frac * 1000);
+  if (sec.kind !== 'chapter') { // title pages, map, appendices: no "time left in chapter"
+    $('#mini-meta').textContent = R.pages > 1 ? left : '';
+    $('#r-right').textContent = sec.kind === 'extra' ? '' : `${Math.round(frac * 100)}%`;
+  }
+  $('#r-left').textContent = S().mode === 'pages' && R.pages > 1 ? `Page ${left}` : secLabel(R.b, R.s);
+  $('#r-scrub').value = Math.round(wordAt(here) / Math.max(1, BOOKMETA[R.b].words) * 1000);
+  $('#r-scrub').style.setProperty('--p', $('#r-scrub').value / 10 + '%');
 }
 
 function updateRibbon() {
@@ -520,8 +615,48 @@ async function renderPdfPage(canvas, pageNo, cssWidth) {
   canvas.width = vp.width; canvas.height = vp.height; canvas.style.width = cssWidth + 'px';
   await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
 }
+/** The biggest picture on a PDF page, at its own resolution. */
+async function pageImage(pageNo) {
+  const doc = await getPdf(), lib = await pdfjs(), page = await doc.getPage(pageNo);
+  const ops = await page.getOperatorList(); let best = null;
+  for (let k = 0; k < ops.fnArray.length; k++) {
+    if (ops.fnArray[k] !== lib.OPS.paintImageXObject) continue;
+    const id = ops.argsArray[k][0];
+    const im = await new Promise(res => (id.startsWith('g_') ? page.commonObjs : page.objs).get(id, res));
+    if (im && (!best || im.width * im.height > best.width * best.height)) best = im;
+  }
+  if (!best) throw new Error('No picture on this page');
+  const c = document.createElement('canvas'); c.width = best.width; c.height = best.height;
+  const g = c.getContext('2d');
+  if (best.bitmap) g.drawImage(best.bitmap, 0, 0);
+  else {
+    const out = g.createImageData(best.width, best.height), px = best.width * best.height, n = best.data.length / px;
+    if (n !== 3 && n !== 4) { await renderPdfPage(c, pageNo, 900); return c; }
+    for (let k = 0; k < px; k++) { for (let q = 0; q < 3; q++) out.data[k * 4 + q] = best.data[k * n + q]; out.data[k * 4 + 3] = 255; }
+    g.putImageData(out, 0, 0);
+  }
+  return c;
+}
+let mapP = null, mapTheme = null;
+function findMap() {
+  for (let b = 0; b < LIB.books.length; b++) for (let s = 0; s < LIB.books[b].sections.length; s++) {
+    const sec = LIB.books[b].sections[s], im = /^map/i.test(sec.title) && sec.blocks.find(x => x.t === 'img');
+    if (im) return { b, s, page: im.page };
+  }
+  return null;
+}
+function getMap() {
+  if (!mapP || mapTheme !== S().theme) { mapTheme = S().theme; mapP = pageImage(findMap().page).then(buildMap); mapP.catch(() => { mapP = null; }); }
+  return mapP;
+}
 function drawImages(root) {
-  $$('figure.pdfimg', root).forEach(f => renderPdfPage($('canvas', f), +f.dataset.page, Math.min(f.clientWidth || 600, 900)).then(() => { if (root.id === 'flow') { layout(); goTo(R.page); } }));
+  $$('figure.pdfimg', root).forEach(async f => {
+    if (+f.dataset.page === findMap()?.page) {
+      f.classList.add('mapfig'); f.innerHTML = '<div class="loading">Unrolling the map…</div>';
+      try { f.innerHTML = (await getMap()).svg + '<button class="chip" data-bigmap>Open the map to zoom</button>'; } catch { f.innerHTML = '<div class="empty">The map could not be read from this PDF.</div>'; }
+    } else await renderPdfPage($('canvas', f), +f.dataset.page, Math.min(f.clientWidth || 600, 900));
+    if (f.isConnected && root.id === 'flow') { layout(); goTo(R.page); }
+  });
 }
 
 // ———————————————————————————————— reader input
@@ -532,18 +667,23 @@ function wireReader() {
   $$('[data-panel]').forEach(b => b.onclick = () => openPanel(b.dataset.panel));
   $('#r-bookmark').onclick = toggleBookmark;
   $('#r-listen').onclick = () => speaking ? stopSpeaking() : startSpeaking();
-  $('#r-scrub').oninput = e => {
-    const m = BOOKMETA[R.b], w = (+e.target.value / 1000) * m.words;
+  const scrubTarget = v => {
+    const m = BOOKMETA[R.b], w = (v / 1000) * m.words;
     let s = 0; while (s + 1 < m.secStart.length && m.secStart[s + 1] <= w) s++;
     const sec = LIB.books[R.b].sections[s]; let i = 0;
     while (i + 1 < sec.cum.length && m.secStart[s] + sec.cum[i + 1] <= w) i++;
-    clearTimeout(R.scrubT); R.scrubT = setTimeout(() => renderSection(R.b, s, { i, o: 0 }), 120);
-    $('#r-left').textContent = secLabel(R.b, s);
+    return { s, i };
   };
+  $('#r-scrub').oninput = e => { e.target.style.setProperty('--p', e.target.value / 10 + '%'); $('#r-left').textContent = secLabel(R.b, scrubTarget(+e.target.value).s); };
+  $('#r-scrub').onchange = e => { const t = scrubTarget(+e.target.value); jumpTo(R.b, t.s, { i: t.i, o: 0 }); e.target.blur(); };
+  $('#r-prevch').onclick = () => { const p = prevSec(R.b, R.s); if (p) jumpTo(p.b, p.s, null); };
+  $('#r-nextch').onclick = () => { const n = nextSec(R.b, R.s); if (n) jumpTo(n.b, n.s, null); };
+  $('#r-return').onclick = () => { const p = R.back; if (!p) return; R.back = null; R.jumped = false; renderSection(p.b, p.s, p); updateReturn(); };
   const stage = $('#stage');
   stage.addEventListener('click', e => {
     if (e.target.closest('mark[data-h]')) return openHighlightPop(e.target.closest('mark[data-h]'));
     if (e.target.closest('.lex')) return showLookup(e.target.closest('.lex').dataset.term, e.target.closest('.lex').getBoundingClientRect());
+    if (e.target.closest('[data-bigmap], .mapfig svg')) { codexTab = 'map'; return openPanel('codex'); }
     if (e.target.closest('button, a, .turn')) return;
     if (!getSelection().isCollapsed) return;
     if (!$('#pop').hidden || !$('#lookup').hidden) return closePop();
@@ -567,7 +707,7 @@ function wireReader() {
     if (Date.now() - wheelT < 350 || Math.abs(e.deltaY) + Math.abs(e.deltaX) < 12) return;
     wheelT = Date.now(); (e.deltaY || e.deltaX) > 0 ? next() : prev();
   }, { passive: false });
-  $('#viewport').addEventListener('scroll', () => { if (S().mode === 'scroll') savePosSoon(); }, { passive: true });
+  $('#viewport').addEventListener('scroll', () => { if (S().mode !== 'scroll') return; const y = $('#viewport').scrollTop; if (y > (R.y || 0)) countTurn((y - R.y) / innerHeight); R.y = y; savePosSoon(); }, { passive: true });
   document.addEventListener('selectionchange', () => { clearTimeout(R.selT); R.selT = setTimeout(onSelection, 250); });
   let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(relayoutKeep, 200); });
 }
@@ -635,8 +775,10 @@ function showPop(rect, h) {
   $('[data-act=note]', pop).textContent = h && h.note ? 'Edit note' : 'Note';
   pop.hidden = false;
   const pw = pop.offsetWidth, ph = pop.offsetHeight;
-  let top = rect.top - ph - 10;
-  if (top < 60) top = rect.bottom + 12;
+  const touch = matchMedia('(pointer: coarse)').matches && !h;
+  let top = touch ? rect.bottom + 34 : rect.top - ph - 10;
+  if (touch && top + ph > innerHeight - 8) top = Math.max(8, rect.top - ph - 64);
+  if (top < 60 && !touch) top = rect.bottom + 12;
   pop.style.top = clamp(top, 8, innerHeight - ph - 8) + 'px';
   pop.style.left = clamp(rect.left + rect.width / 2 - pw / 2, 8, innerWidth - pw - 8) + 'px';
 }
@@ -776,7 +918,7 @@ function renderTOCList() {
     const mins = Math.max(1, Math.round(s.words / (statsSummary().wpm || 240)));
     return `<li class="${s.kind}${cur ? ' cur' : ''}${done ? ' done' : ''}"><button data-s="${i}"><span>${esc(secLabel(b, i))}</span>${s.kind === 'part' ? '' : `<small>${mins} min</small>`}</button></li>`;
   }).join('');
-  $$('#toc-list button').forEach(x => x.onclick = () => { leavePanel(); if ($('#view-reader').hidden) openReader(b, +x.dataset.s, null); else renderSection(b, +x.dataset.s, null); });
+  $$('#toc-list button').forEach(x => x.onclick = () => { leavePanel(); if ($('#view-reader').hidden) openReader(b, +x.dataset.s, null, true); else jumpTo(b, +x.dataset.s, null); });
   $('#toc-list .cur')?.scrollIntoView({ block: 'center' });
 }
 
@@ -797,13 +939,15 @@ function runSearch() {
   });
   count.textContent = total ? `${total.toLocaleString()} match${total === 1 ? '' : 'es'}${total > 400 ? ' (showing first 400)' : ''}` : 'No matches.';
   out.innerHTML = res.map((r, n) => {
-    const a = Math.max(0, r.k - 70), z = Math.min(r.t.length, r.k + q.length + 90);
+    let a = Math.max(0, r.k - 70), z = Math.min(r.t.length, r.k + q.length + 90);
+    if (a) { const sp = r.t.indexOf(' ', a); if (sp > 0 && sp < r.k) a = sp + 1; }
+    if (z < r.t.length) { const sp = r.t.lastIndexOf(' ', z); if (sp > r.k + q.length) z = sp; }
     return `<li><button data-n="${n}"><div class="where">${esc(SHORT[r.b] || LIB.books[r.b].title)} · ${esc(secLabel(r.b, r.s))}</div><div class="ctx">${a ? '…' : ''}${esc(r.t.slice(a, r.k))}<mark>${esc(r.t.slice(r.k, r.k + q.length))}</mark>${esc(r.t.slice(r.k + q.length, z))}${z < r.t.length ? '…' : ''}</div></button></li>`;
   }).join('');
   $$('#search-results button').forEach(x => x.onclick = () => {
     const r = res[+x.dataset.n]; leavePanel();
-    if ($('#view-reader').hidden) openReader(r.b, r.s, { i: r.i, o: r.k });
-    else renderSection(r.b, r.s, { i: r.i, o: r.k }, { flash: r.i });
+    if ($('#view-reader').hidden) openReader(r.b, r.s, { i: r.i, o: r.k }, true);
+    else jumpTo(r.b, r.s, { i: r.i, o: r.k }, { flash: r.i });
     setTimeout(() => flashBlock(r.i), 60);
   });
 }
@@ -832,7 +976,7 @@ function renderNotes() {
     <div class="acts"><button data-go>Go to</button>${x.kind === 'h' ? `<button data-edit>${x.note ? 'Edit note' : 'Add note'}</button>` : ''}<button data-del>Delete</button></div></li>`).join('');
   $$('#notes-list li[data-id]').forEach(li => {
     const x = items.find(y => y.id === li.dataset.id);
-    $$('[data-go]', li).forEach(g => g.onclick = () => { leavePanel(); const a = { i: x.i, o: x.o }; if ($('#view-reader').hidden) openReader(x.b, x.s, a); else renderSection(x.b, x.s, a); setTimeout(() => flashBlock(x.i), 60); });
+    $$('[data-go]', li).forEach(g => g.onclick = () => { leavePanel(); const a = { i: x.i, o: x.o }; if ($('#view-reader').hidden) openReader(x.b, x.s, a, true); else jumpTo(x.b, x.s, a); setTimeout(() => flashBlock(x.i), 60); });
     $('[data-edit]', li)?.addEventListener('click', () => editNote(x.id));
     $('[data-del]', li).onclick = () => {
       if (x.kind === 'h') saveHighlights(store.get('highlights', []).filter(y => y.id !== x.id));
@@ -864,7 +1008,7 @@ function wireNotes() {
 // —— reading settings
 function renderType() {
   const s = S();
-  $('#themes').innerHTML = THEMES.map(([id, name, bg, fg]) => `<button class="swatch${s.theme === id ? ' on' : ''}" data-v="${id}" style="background:${bg};color:${fg}">Aa<span>${name}</span></button>`).join('');
+  $('#themes').innerHTML = THEMES.map(([id, name, bg, fg]) => `<button class="swatch${s.theme === id ? ' on' : ''}" data-v="${id}" title="${name}"><i style="background:${bg};color:${fg}">Aa</i><span>${name}</span></button>`).join('');
   $('#fonts').innerHTML = FONTS.map(([id, name, fam]) => `<button data-v="${id}" class="${s.font === id ? 'on' : ''}" style="font-family:${fam}">${name}</button>`).join('');
   $('#t-size').value = s.size; $('#t-lead').value = s.lead; $('#t-width').value = s.width;
   $$('#t-mode button').forEach(b => b.classList.toggle('on', b.dataset.v === s.mode));
@@ -944,7 +1088,7 @@ function planetSVG(key) {
   const p = PLANETS[key]; if (!p) return '';
   const id = 'pl-' + key;
   const mask = (alpha, k = 7, off = -3.6) => `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${k} 0 0 0 ${off}`;
-  const ring = (front) => `<g transform="rotate(-16 200 200)"${front ? ` clip-path="url(#${id}-front)"` : ''}><ellipse cx="200" cy="200" rx="250" ry="52" fill="none" stroke="url(#${id}-ring)" stroke-width="16" opacity=".75"/><ellipse cx="200" cy="200" rx="226" ry="46" fill="none" stroke="url(#${id}-ring)" stroke-width="5" opacity=".5"/></g>`;
+  const ring = (front) => `<g transform="rotate(-16 200 200)"${front ? ` clip-path="url(#${id}-front)"` : ''}><ellipse cx="200" cy="200" rx="236" ry="46" fill="none" stroke="url(#${id}-ring)" stroke-width="16" opacity=".75"/><ellipse cx="200" cy="200" rx="212" ry="41" fill="none" stroke="url(#${id}-ring)" stroke-width="5" opacity=".5"/></g>`;
   return `<svg class="planet" viewBox="0 0 400 400" aria-hidden="true">
     <defs>
       <radialGradient id="${id}-base" cx="34%" cy="30%" r="78%"><stop offset="0" stop-color="${p.base[0]}"/><stop offset=".5" stop-color="${p.base[1]}"/><stop offset="1" stop-color="${p.base[2]}"/></radialGradient>
@@ -988,8 +1132,9 @@ function spoilerStage() {
 let codexTab = 'people';
 function renderCodex() {
   const sel = $('#spoiler'), manual = store.get('spoiler', 'auto');
-  sel.innerHTML = `<option value="auto">Auto — ${esc(STAGES[spoilerStageAuto()])}</option>` + STAGES.slice(1).map((s, i) => `<option value="${i + 1}">${esc(s)}</option>`).join('');
+  sel.innerHTML = `<option value="auto">Auto: ${esc(STAGES[spoilerStageAuto()].toLowerCase().replace(/dune|messiah|children|god emperor|heretics/g, m => m.replace(/\b\w/g, c => c.toUpperCase())))}</option>` + STAGES.slice(1).map((s, i) => `<option value="${i + 1}">${esc(s)}</option>`).join('');
   sel.value = manual;
+  $('#codex-tabs .on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   sel.onchange = () => { store.set('spoiler', sel.value); renderCodexBody(); };
   $$('#codex-tabs button').forEach(b => { b.classList.toggle('on', b.dataset.t === codexTab); b.onclick = () => { codexTab = b.dataset.t; renderCodex(); }; });
   renderCodexBody();
@@ -997,6 +1142,8 @@ function renderCodex() {
 function spoilerStageAuto() { const f = store.get('furthest', { b: 0, frac: 0 }); return clamp(f.b + 1 + (f.frac > 0.97 ? 1 : 0), 1, 7); }
 function renderCodexBody() {
   const body = $('#codex-body'), st = spoilerStage();
+  body.classList.toggle('mapbody', codexTab === 'map'); body.scrollTop = 0;
+  const initials = name => name.replace(/^(The|Duke|Lady|Princess|Baron|Dr\.|Count)\s+/, '').split(/[\s-]+/).filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join('');
   if (codexTab === 'people') {
     const vis = CHARACTERS.filter(c => c.at <= st);
     const hidden = CHARACTERS.length - vis.length;
@@ -1007,16 +1154,15 @@ function renderCodexBody() {
       const q = $('#pp-q').value.toLowerCase();
       $('#pp').innerHTML = vis.filter(c => (!house || c.house === house) && (!q || (c.name + ' ' + (c.aka || '')).toLowerCase().includes(q))).map(c => {
         const h = HOUSES[c.house]; const lines = c.lines.filter(l => l[0] <= st); const more = c.lines.length - lines.length;
-        return `<article class="person" style="--hc:${h.color}"><h3>${esc(c.name)}</h3>${c.aka ? `<div class="aka">${esc(c.aka)}</div>` : ''}<div class="house">${esc(h.name)}</div>
+        return `<article class="person" style="--hc:${h.color};--nc:${h.color}"><div class="who"><span class="av">${esc(initials(c.name))}</span><div><h3>${esc(c.name)}</h3>${c.aka ? `<div class="aka">${esc(c.aka)}</div>` : ''}<div class="house">${esc(h.name)}</div></div></div>
           <ul>${lines.map(l => `<li>${esc(l[1])}</li>`).join('')}</ul><div class="from">First appears in ${esc(LIB?.books[c.at - 1]?.title || SHORT[c.at - 1])}${more ? ` · ${more} more detail${more > 1 ? 's' : ''} hidden` : ''}</div></article>`;
-      }).join('');
+      }).join('') || '<p class="empty">Nobody by that name yet. They may be hidden by the spoiler shield.</p>';
     };
     $('#pp-q').oninput = draw;
     $$('#pp-house button').forEach(b => b.onclick = () => { house = b.dataset.h; $$('#pp-house button').forEach(y => y.classList.toggle('on', y === b)); draw(); });
     draw();
   } else if (codexTab === 'trees') {
     const nodeColor = (name, fallback) => { const c = CHARACTERS.find(x => x.name === name || x.name.endsWith(name) || name.startsWith(x.name)); return c ? HOUSES[c.house].color : fallback; };
-    const initials = name => name.replace(/^(Duke|Lady|Princess|Baron|Dr\.|Count)\s+/, '').split(/[\s-]+/).filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join('');
     let fallback = '';
     const person = (name, note, vague) => vague
       ? `<div class="node vague"><span class="tx"><b>${esc(name)}</b></span></div>`
@@ -1052,7 +1198,11 @@ function renderCodexBody() {
         <header><h3>${esc(t.title)}</h3><div class="world">${esc(t.world || '')}</div></header>
         <div class="tree-scroll"><ul class="ft">${roots.filter(r => r.at <= st).map(r => `<li>${nodeHTML(r)}</li>`).join('')}</ul></div></section>`;
     }).join('')}<p class="hidden-note">Branches appear as you read further. Change the spoiler shield above to see more.</p></div>`;
-    $$('.tree-scroll', body).forEach(t => { t.scrollLeft = (t.scrollWidth - t.clientWidth) / 2; });
+    if (innerWidth > 760) $$('.tree-scroll', body).forEach(t => {
+      const ft = $('.ft', t), room = t.clientWidth - 20, need = ft.offsetWidth;
+      if (need > room) ft.style.zoom = Math.max(0.68, room / need).toFixed(3);
+      t.scrollLeft = (t.scrollWidth - t.clientWidth) / 2;
+    });
   } else if (codexTab === 'lexicon') {
     const seen = new Set(), entries = [];
     for (const e of GLOSS.values()) if (!seen.has(e.term)) { seen.add(e.term); entries.push(e); }
@@ -1069,14 +1219,22 @@ function renderCodexBody() {
     };
     $('#lx-q').oninput = draw; draw();
   } else if (codexTab === 'map') {
-    let found = null;
-    LIB.books.forEach((b, bi) => b.sections.forEach(s => { if (!found && /^map/i.test(s.title)) { const im = s.blocks.find(x => x.t === 'img'); if (im) found = im.page; } }));
-    body.innerHTML = found ? `<div class="mapwrap"><canvas></canvas><p class="muted small">The map from your copy of Dune (colours adjusted to the theme).</p></div>` : `<p class="empty">No map page was found in this PDF.</p>`;
-    if (found) { const c = $('canvas', body); renderPdfPage(c, found, Math.min(body.clientWidth - 40, 1000)); if (S().theme !== 'day') c.style.filter = 'invert(.88) hue-rotate(180deg) sepia(.35)'; }
+    const found = findMap();
+    if (!found) { body.innerHTML = '<p class="empty">No map page was found in this PDF.</p>'; return; }
+    const notes = LIB.books[found.b].sections.findIndex(x => /^cartographic/i.test(x.title));
+    body.innerHTML = `<div class="mapbox" id="mapbox"><div class="loading">Unrolling the map…</div></div>
+      <div class="mapbar"><span class="muted small">Drag to move, pinch or double-tap to zoom</span>${notes >= 0 ? '<button class="chip" id="map-notes">Notes on the map</button>' : ''}
+      <span class="zoomers"><button class="icon" id="mz-out" aria-label="Zoom out">−</button><button class="icon" id="mz-fit" aria-label="Whole map"><svg><use href="#i-fit"/></svg></button><button class="icon" id="mz-in" aria-label="Zoom in">+</button></span></div>`;
+    getMap().then(m => {
+      const box = $('#mapbox'); if (!box) return;
+      box.innerHTML = m.svg; const z = zoomable(box, m);
+      $('#mz-in').onclick = z.zoomIn; $('#mz-out').onclick = z.zoomOut; $('#mz-fit').onclick = z.reset;
+    }).catch(() => { const box = $('#mapbox'); if (box) box.innerHTML = '<p class="empty">The map could not be read. In Settings, choose “Re-open the PDF”.</p>'; });
+    if (notes >= 0) $('#map-notes').onclick = () => { leavePanel(); if ($('#view-reader').hidden) openReader(found.b, notes, null, true); else jumpTo(found.b, notes, null); };
   } else if (codexTab === 'timeline') {
     body.innerHTML = `<div class="timeline">${TIMELINE.map(t => {
-      const bk = LIB.books[t.book]; const okay = t.at <= st + 1;
-      return `<div class="tl"><div class="gap">${esc(t.gap)}</div><h3>${esc(bk?.title || SHORT[t.book])}</h3><p>${okay ? esc(t.text) : '<span class="muted">Hidden until you get closer.</span>'}</p><p class="muted small">${bk ? `${bk.sections.filter(s => s.kind === 'chapter').length} chapters · about ${Math.round(BOOKMETA[t.book].words / 1000)}k words · ${fmtHours(BOOKMETA[t.book].words / (statsSummary().wpm || 240) * 60)} at your pace` : ''}</p></div>`;
+      const bk = LIB.books[t.book]; const okay = t.at <= st;
+      return `<div class="tl"><div class="gap">${esc(t.gap)}</div><h3>${esc(bk?.title || SHORT[t.book])}</h3><p>${okay ? esc(t.text) : '<span class="muted">Hidden until you reach this book.</span>'}</p><p class="muted small">${bk ? `${bk.sections.filter(s => s.kind === 'chapter').length} chapters · about ${Math.round(BOOKMETA[t.book].words / 1000)}k words · ${fmtHours(BOOKMETA[t.book].words / (statsSummary().wpm || 240) * 60)} of reading` : ''}</p></div>`;
     }).join('')}</div>`;
   }
 }
@@ -1112,7 +1270,7 @@ function statsSummary() {
   return { todaySecs: st.days[today()] || 0, streak, total: st.secs, words: st.words, wpm, days: st.days, books: st.books };
 }
 const fmtMin = s => s === 0 ? '0 min' : s < 60 ? '<1 min' : `${Math.round(s / 60)} min`;
-const fmtHours = s => s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+const fmtHours = s => s < 3600 ? fmtMin(s) : `${(s / 3600).toFixed(1)} h`;
 
 function renderStats() {
   const s = statsSummary();
@@ -1127,7 +1285,7 @@ function renderStats() {
     <div class="stat"><div class="v">${s.words.toLocaleString()}</div><div class="k">Words read</div></div>
     <div class="stat"><div class="v">${s.wpm || '—'}</div><div class="k">Words / minute${s.wpm ? '' : ' (soon)'}</div></div>
     <div class="stat"><div class="v">${store.get('highlights', []).length}</div><div class="k">Highlights & notes</div></div></div>
-    <div class="chart"><h3>Last three weeks</h3><div class="bars">${days.map(x => `<div style="height:${(x[1] / max * 100).toFixed(1)}%" data-t="${fmtMin(x[1])}"></div>`).join('')}</div><div class="bar-labels">${days.map(x => `<span>${x[2]}</span>`).join('')}</div></div>
+    <div class="chart"><h3>Last three weeks</h3><div class="bars">${days.map(x => `<div class="${x[1] ? '' : 'none'}" style="height:${(x[1] / max * 100).toFixed(1)}%" data-t="${fmtMin(x[1])}"></div>`).join('')}</div><div class="bar-labels">${days.map(x => `<span>${x[2]}</span>`).join('')}</div></div>
     <div class="book-times"><h3>Time per book</h3>${LIB.books.map((b, i) => `<div><span>${esc(b.title)}</span><i style="width:${((s.books[i] || 0) / maxBook * 100).toFixed(1)}%"></i><span class="muted">${fmtHours(s.books[i] || 0)}</span></div>`).join('')}</div>`;
 }
 
@@ -1261,4 +1419,4 @@ wireReader(); wirePop(); wirePanels(); wireSearch(); wireNotes(); wireType(); wi
 boot();
 
 // For debugging in the console.
-window.arrakis = { R, store, currentAnchor, get LIB() { return LIB; } };
+window.arrakis = { R, store, spoilerStage, currentAnchor, get LIB() { return LIB; } };

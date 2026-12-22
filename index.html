@@ -11,10 +11,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/fonts.css?v=2">
+<link rel="stylesheet" href="css/app.css?v=2">
 </head>
 <body data-theme="arrakeen">
 <div id="tint" aria-hidden="true"></div>
@@ -46,11 +44,11 @@
   <header class="lib-head">
     <div class="brand-row"><div class="emblem small" aria-hidden="true"></div><h1 class="brand">Arrakis Reader</h1></div>
     <nav class="lib-nav">
-      <button data-open="codex" class="chip">Codex</button>
-      <button data-open="sound" class="chip">Sound</button>
-      <button data-open="stats" class="chip">Journal</button>
-      <button data-open="notes-all" class="chip">Notes</button>
-      <button data-open="prefs" class="chip">Settings</button>
+      <button data-open="codex" class="chip"><svg><use href="#i-codex"/></svg>Codex</button>
+      <button data-open="sound" class="chip"><svg><use href="#i-sound"/></svg>Sound</button>
+      <button data-open="stats" class="chip"><svg><use href="#i-journal"/></svg>Journal</button>
+      <button data-open="notes-all" class="chip"><svg><use href="#i-notes"/></svg>Notes</button>
+      <button data-open="prefs" class="chip"><svg><use href="#i-gear"/></svg>Settings</button>
     </nav>
   </header>
   <div class="continue" id="continue"></div>
@@ -63,16 +61,17 @@
   <header class="r-top chrome">
     <button class="icon" id="r-back" title="Library (Esc)" aria-label="Library"><svg><use href="#i-back"/></svg></button>
     <button class="r-title" id="r-title" title="Contents (T)"><span class="r-book"></span><span class="r-sec"></span></button>
-    <div class="r-tools">
-      <button class="icon" data-panel="search" title="Search (/)" aria-label="Search"><svg><use href="#i-search"/></svg></button>
-      <button class="icon" data-panel="notes" title="Notes & bookmarks (N)" aria-label="Notes"><svg><use href="#i-notes"/></svg></button>
-      <button class="icon" id="r-bookmark" title="Bookmark this page (B)" aria-label="Bookmark"><svg><use href="#i-bookmark"/></svg></button>
-      <button class="icon" id="r-listen" title="Read aloud (L)" aria-label="Read aloud"><svg><use href="#i-listen"/></svg></button>
-      <button class="icon" data-panel="sound" title="Soundscape & music (M)" aria-label="Sound"><svg><use href="#i-sound"/></svg></button>
-      <button class="icon" data-panel="codex" title="Codex (C)" aria-label="Codex"><svg><use href="#i-codex"/></svg></button>
-      <button class="icon" data-panel="type" title="Reading settings (S)" aria-label="Reading settings"><svg><use href="#i-type"/></svg></button>
-    </div>
   </header>
+  <div class="r-tools chrome">
+    <button class="icon" data-panel="toc" title="Contents (T)" aria-label="Contents"><svg><use href="#i-toc"/></svg></button>
+    <button class="icon" data-panel="search" title="Search (/)" aria-label="Search"><svg><use href="#i-search"/></svg></button>
+    <button class="icon" data-panel="notes" title="Notes & bookmarks (N)" aria-label="Notes"><svg><use href="#i-notes"/></svg></button>
+    <button class="icon" id="r-bookmark" title="Bookmark this page (B)" aria-label="Bookmark"><svg><use href="#i-bookmark"/></svg></button>
+    <button class="icon" id="r-listen" title="Read aloud (L)" aria-label="Read aloud"><svg><use href="#i-listen"/></svg></button>
+    <button class="icon" data-panel="sound" title="Soundscape & music (M)" aria-label="Sound"><svg><use href="#i-sound"/></svg></button>
+    <button class="icon" data-panel="codex" title="Codex (C)" aria-label="Codex"><svg><use href="#i-codex"/></svg></button>
+    <button class="icon" data-panel="type" title="Reading settings (S)" aria-label="Reading settings"><svg><use href="#i-type"/></svg></button>
+  </div>
   <button class="float-back" id="r-float-back" aria-label="Back to library" title="Library"><svg><use href="#i-back"/></svg><span>Library</span></button>
   <div class="ribbon" id="ribbon" hidden aria-hidden="true"></div>
   <main class="stage" id="stage">
@@ -80,9 +79,12 @@
   </main>
   <footer class="r-bottom chrome">
     <span id="r-left" class="r-meta"></span>
+    <button class="icon" id="r-prevch" title="Previous chapter" aria-label="Previous chapter"><svg><use href="#i-prev"/></svg></button>
     <input type="range" id="r-scrub" min="0" max="1000" value="0" aria-label="Position in book">
+    <button class="icon" id="r-nextch" title="Next chapter" aria-label="Next chapter"><svg><use href="#i-next"/></svg></button>
     <span id="r-right" class="r-meta"></span>
   </footer>
+  <button class="return" id="r-return" hidden><svg><use href="#i-back"/></svg><span></span></button>
   <div class="mini-meta" id="mini-meta"></div>
   <div class="listen-bar" id="listen-bar" hidden>
     <button class="icon" id="ls-play" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
@@ -172,9 +174,9 @@
     <button class="back-btn close" aria-label="Back"><svg><use href="#i-back"/></svg>Back</button>
     <h2>Codex</h2>
     <div class="tabs" id="codex-tabs">
-      <button data-t="people" class="on">Characters</button><button data-t="trees">Family trees</button><button data-t="lexicon">Lexicon</button><button data-t="map">Map</button><button data-t="timeline">Timeline</button>
+      <button data-t="people" class="on">Characters</button><button data-t="trees">Families</button><button data-t="lexicon">Lexicon</button><button data-t="map">Map</button><button data-t="timeline">Timeline</button>
     </div>
-    <label class="spoiler">Spoiler shield: <select id="spoiler"></select></label>
+    <label class="spoiler" title="Hides anything you have not reached yet"><span>Spoiler shield</span> <select id="spoiler" aria-label="Spoiler shield"></select></label>
     <button class="icon close" aria-label="Close"><svg><use href="#i-close"/></svg></button>
   </header>
   <div class="ov-body" id="codex-body"></div>
@@ -193,7 +195,7 @@
     <p><button class="chip" id="bk-export">Download backup</button> <label class="chip file-chip">Restore backup<input type="file" id="bk-import" accept=".json,application/json" hidden></label></p>
     <h3>Library</h3>
     <p><button class="chip" id="re-import">Re-open the PDF</button> <button class="chip danger" id="wipe">Erase everything on this device</button></p>
-    <h3>Keyboard</h3>
+    <h3 class="keys-h">Keyboard</h3>
     <dl class="keys">
       <dt>← → / Space</dt><dd>Turn pages</dd><dt>T</dt><dd>Contents</dd><dt>/</dt><dd>Search</dd><dt>N</dt><dd>Notes</dd><dt>B</dt><dd>Bookmark</dd>
       <dt>S</dt><dd>Reading settings</dd><dt>M</dt><dd>Sound</dd><dt>C</dt><dd>Codex</dd><dt>L</dt><dd>Read aloud</dd><dt>F</dt><dd>Full screen</dd><dt>Esc</dt><dd>Close / back</dd>
@@ -207,7 +209,7 @@
   <div class="pop-colors"></div>
   <button data-act="note">Note</button>
   <button data-act="lookup">Look up</button>
-  <button data-act="speak">Read from here</button>
+  <button data-act="speak">Listen</button>
   <button data-act="copy">Copy</button>
   <button data-act="delete" class="danger">Remove</button>
 </div>
@@ -234,6 +236,10 @@
     <symbol id="i-codex" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3.5v17 M3.5 12h17 M6 6l12 12 M18 6L6 18" stroke="currentColor" stroke-width=".9" opacity=".7"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
     <symbol id="i-type" viewBox="0 0 24 24"><path d="M3 19l5-13 5 13 M4.8 14.5h6.4 M14.5 19l3.2-8.5 3.3 8.5 M15.6 16.3h4.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-toc" viewBox="0 0 24 24"><path d="M9 6.5h11 M9 12h11 M9 17.5h11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M4.6 6.5h.01 M4.6 12h.01 M4.6 17.5h.01" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-journal" viewBox="0 0 24 24"><path d="M5 20v-6 M12 20V4.5 M19 20v-10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9 M18 7h2 M4 17h2 M11 17h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="15.5" cy="7" r="2.4" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="8.5" cy="17" r="2.4" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4.5 9V4.5H9 M15 4.5h4.5V9 M19.5 15v4.5H15 M9 19.5H4.5V15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z" fill="currentColor"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z" fill="currentColor"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5.5v13l9-6.5z M16.5 5.5h2v13h-2z" fill="currentColor"/></symbol>
@@ -241,6 +247,6 @@
   </defs>
 </svg>
 
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js?v=2"></script>
 </body>
 </html>

@@ -69,6 +69,7 @@ function mode(arr) {
 function joinText(a, b) {
   if (/[—–-]$/.test(a) && !/\s[—–-]$/.test(a)) return a + b;
   if (/…$/.test(a) && /^[…]/.test(b)) return a + b;
+  if (/^—\S/.test(b) && /[\p{L}\p{N},.!?’”]$/u.test(a)) return a + b; // a dash that wrapped to the next line
   return a + ' ' + b;
 }
 
